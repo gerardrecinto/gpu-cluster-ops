@@ -1,5 +1,7 @@
 # gpu-cluster-ops
 
+**Live site:** [https://gerardrecinto.github.io/gpu-cluster-ops/](https://gerardrecinto.github.io/gpu-cluster-ops/)
+
 Run LLM inference on GPU Kubernetes nodes: size it, provision the nodes, deploy the server, alert on the GPUs.
 
 - `gpucap/plan.py`: estimates weights (at the chosen precision) plus KV cache (kept at fp16) and returns the GPU count (power of two, for tensor parallelism).
