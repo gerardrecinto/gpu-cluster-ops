@@ -1,6 +1,6 @@
 # SOC 2 and ISO 27001 mapping
 
-A mapping of what the repo produces as evidence. It is not an audit result.
+A mapping of what the repo produces as evidence.
 
 | Need | Where |
 |---|---|
