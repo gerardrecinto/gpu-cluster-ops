@@ -47,6 +47,19 @@ h2{font-size:clamp(1.5rem,3.4vw,2.1rem);line-height:1.2;letter-spacing:-.02em;fo
 .box.g h3{color:var(--acc)}.box.a h3{color:var(--risk)}.box ul{margin:0;padding-left:18px;color:var(--muted);font-size:.95rem}.box li{margin:6px 0}
 details{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:0 18px;margin:10px 0}summary{cursor:pointer;padding:16px 0;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}summary::after{content:'+';float:right;color:var(--acc);font-family:'JetBrains Mono',monospace}details[open] summary::after{content:'-'}details p{margin:0 0 16px;color:var(--muted)}
 footer{padding:40px 0 56px;border-top:1px solid var(--border);color:var(--muted);font-size:.9rem}footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between}
+.viz{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}.ctl button{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font:600 13px 'JetBrains Mono',monospace;cursor:pointer}
+.ctl button[aria-pressed=true]{background:var(--acc);color:var(--acc-fg);border-color:var(--acc)}
+.reps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}@media(max-width:640px){.reps{grid-template-columns:repeat(2,1fr)}}
+.rep{border:1px solid var(--border);border-radius:10px;padding:10px;min-height:150px;font:12px 'JetBrains Mono',monospace;color:var(--muted)}
+.rep b{display:block;color:var(--fg);margin-bottom:6px}.chips{display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start}
+.chip{min-width:30px;text-align:center;border-radius:6px;padding:1px 4px;background:hsl(var(--h) 70% 30%);color:#fff;border:2px solid transparent}
+.chip.hit{border-color:var(--fg)}.chip.new{animation:drop .35s ease-out}
+@keyframes drop{from{opacity:0;transform:translateY(-14px)}}
+.status{margin:12px 0 0;color:var(--muted);font-size:.9rem;min-height:3.2em}
+.tw{overflow-x:auto;margin:22px 0 0}table{width:100%;border-collapse:collapse;font:13px 'JetBrains Mono',monospace}caption{text-align:left;font:600 15px Inter,sans-serif;padding:0 0 8px}
+th,td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--border);white-space:nowrap}th:first-child,td:first-child{text-align:left}
+@media (prefers-reduced-motion:reduce){.chip.new{animation:none}}
 </style>
 <style id="polish">/* polish:start */
 .pl-bg{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
@@ -77,7 +90,7 @@ html.pl header,html.pl nav{backdrop-filter:blur(12px);-webkit-backdrop-filter:bl
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap"><a class="brand" href="./">gpu-cluster-ops</a>
-<nav aria-label="Main"><a class="opt" href="#what">What it does</a><a class="opt" href="#run">Run it</a><a href="#real">Real vs not</a><a href="https://github.com/gerardrecinto/gpu-cluster-ops">GitHub</a></nav></div></header>
+<nav aria-label="Main"><a class="opt" href="#what">What it does</a><a class="opt" href="#router">Router</a><a class="opt" href="#run">Run it</a><a href="#real">Real vs not</a><a href="https://github.com/gerardrecinto/gpu-cluster-ops">GitHub</a></nav></div></header>
 <main id="main">
 <div class="wrap hero">
 <p class="eyebrow">GPU, Kubernetes, LLM serving</p>
@@ -92,14 +105,21 @@ llama3-70b fp16 ctx=8192 seqs=8: 150.4 GiB -&gt; 4 x a100-80
 llama3-70b int4 ctx=8192 seqs=8: 52.6 GiB -&gt; 1 x h100</pre></div>
 </div>
 <section id="what"><div class="wrap"><h2>From a number on a page to a running pod.</h2><p class="lead">Each piece answers one question an on-call engineer asks about GPU serving.</p><div class="grid"><div class="card"><h3>Capacity planner</h3><p>Weights at the chosen precision plus KV cache at fp16, 10 percent headroom, rounded to a power of two for tensor parallelism.</p><span class="f">gpucap/plan.py</span></div><div class="card"><h3>LLM serving chart</h3><p>vLLM or TGI. Requests nvidia.com/gpu, tolerates the GPU taint, mounts /dev/shm, caches weights on a PVC, has a startup probe and a PDB.</p><span class="f">helm/llm-serve</span></div><div class="card"><h3>EKS GPU node group</h3><p>NVIDIA AMI, a taint so only GPU pods land there, labels, and scale to zero.</p><span class="f">terraform/main.tf</span></div><div class="card"><h3>GPU alerts</h3><p>PrometheusRule for XID errors, temperature, memory, idle GPUs and vLLM queue depth, on DCGM exporter metrics.</p><span class="f">monitoring/gpu-alerts.yaml</span></div><div class="card"><h3>Runbook and DR</h3><p>Node failure, backlog and disaster recovery, with the Recreate versus rolling trade-off written down.</p><span class="f">docs/RUNBOOK.md</span></div><div class="card"><h3>SOC 2 and ISO map</h3><p>Which file is evidence for change management, secrets, least privilege, monitoring and availability.</p><span class="f">docs/CONTROLS.md</span></div></div></div></section>
+<section id="router"><div class="wrap"><h2>Send a request to the GPU that already read its prompt.</h2>
+<p class="lead">A replica that holds a prompt prefix in its KV cache skips that prefill. The router hashes the prompt in blocks, picks the replica with the longest match, and skips any replica above 1.25 times the average load.</p>
+<div class="viz"><div class="ctl" role="group" aria-label="Routing policy"></div><div class="ctl"><button type="button" id="play">Play</button><button type="button" id="step">Step</button></div>
+<div class="reps" id="reps" aria-hidden="true"></div><p class="status" id="status">Press Step or Play. Each chip is one request, colored and numbered by system prompt. An outline means more than half the prompt was cached.</p></div>
+<div id="tables"></div>
+<p class="lead" style="margin-top:22px">What it costs: with one hot prompt, pure affinity piles requests on one replica and TTFT runs away. The load bound fixes that and gives back a little hit rate. The router's view of each cache is a guess, and a second router would build its own. With a hot prompt and the bound on, TTFT is close to least loaded, so the gain depends on the traffic. In the measured run, only 3 requests are in flight, so the bound spills often and pure affinity comes out ahead.</p></div></section>
 <section id="run"><div class="wrap"><h2>Run it from a clean checkout.</h2><p class="lead">The planner needs only Python. Helm is needed to render the chart.</p>
 <div class="cmd"><pre id="cmd">git clone https://github.com/gerardrecinto/gpu-cluster-ops
 cd gpu-cluster-ops
 python -m pytest -q tests
 python -m gpucap.plan llama3-70b fp16 8192 8 a100-80
+python -m kvrouter.bench
 helm lint helm/llm-serve</pre><button class="copy" data-for="cmd" type="button">Copy</button></div></div></section>
 <section id="real"><div class="wrap"><h2>What is verified.</h2><p class="lead">Every claim on this page comes from a command that ran.</p>
-<div class="two"><div class="box g"><h3>Verified</h3><ul><li>6 tests pass. helm lint passes and helm template renders for vLLM and TGI.</li><li>The planner keeps the KV cache at fp16 when weights are quantized, covered by a test.</li><li>Alert rules parse as YAML. terraform fmt is clean.</li></ul></div></div></div></section>
+<div class="two"><div class="box g"><h3>Verified</h3><ul><li>16 tests pass in CI. helm lint passes and helm template renders for vLLM and TGI.</li><li>The planner keeps the KV cache at fp16 when weights are quantized, covered by a test.</li><li>Alert rules parse as YAML. terraform fmt is clean.</li><li>Router numbers come from python -m kvrouter.bench (simulation) and python -m kvrouter.live (llama.cpp on one Mac).</li></ul></div></div></div></section>
 <section id="faq"><div class="wrap"><h2>Questions before you try it.</h2><details><summary>Why Recreate and not a rolling update?</summary><p>A rolling update needs a second set of GPUs during the rollout. Recreate costs a short outage on each deploy. The runbook says when to switch.</p></details><details><summary>Why a power of two?</summary><p>Tensor parallelism splits attention heads evenly, so counts of 1, 2, 4 and 8 are the ones that work for most models.</p></details><details><summary>Is the 70B on one H100 realistic?</summary><p>With int4 weights the estimate is 52.6 GiB against 72 GiB usable, so it fits on paper. It was not run on a real GPU.</p></details></div></section>
 </main>
 <footer><div class="wrap"><span>Built by <a href="https://github.com/gerardrecinto">Gerard Recinto</a>.</span><span><a href="https://github.com/gerardrecinto/gpu-cluster-ops">Source</a> &middot; <a href="https://github.com/gerardrecinto/gpu-cluster-ops/issues">Issues</a></span></div></footer>
@@ -108,6 +128,41 @@ document.querySelectorAll('.copy').forEach(function(b){b.addEventListener('click
  var t=document.getElementById(b.getAttribute('data-for')).innerText;
  (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)},function(){b.textContent='Select + copy'});
 });});
+</script>
+<script src="data.js"></script>
+<script src="live.js"></script>
+<script>
+(function(){
+var B=window.BENCH,L=window.LIVE,d=document,$=function(i){return d.getElementById(i)};
+if(!B)return;
+function table(title,res,keys){
+ var h='<div class="tw" tabindex="0"><table><caption>'+title+'</caption><tr><th scope="col">policy</th>'+keys.map(function(k){return '<th scope="col">'+k[1]+'</th>'}).join('')+'</tr>';
+ Object.keys(res).forEach(function(p){h+='<tr><th scope="row">'+p+'</th>'+keys.map(function(k){return '<td>'+k[2](res[p][k[0]])+'</td>'}).join('')+'</tr>'});
+ return h+'</table></div>';
+}
+var pct=function(v){return (v*100).toFixed(1)+'%'},ms=function(v){return Math.round(v).toLocaleString('en-US')},x=function(v){return v.toFixed(2)};
+var keys=[['hit_rate','hit rate',pct],['ttft_mean_ms','TTFT mean ms',ms],['ttft_p95_ms','TTFT p95 ms',ms]];
+var h=Object.keys(B.scenarios).map(function(n){var s=B.scenarios[n];return table('Simulation: '+s.label+', '+B.seeds.length+' seeds, '+s.config.replicas+' replicas',s.results,keys.concat([['imbalance','max/mean load',x]]))}).join('');
+if(L)h+=table('Measured: llama.cpp on '+L.machine+', '+L.replicas+' servers on one machine, '+L.requests+' requests, mean of '+L.runs+' runs',L.results,keys);
+$('tables').innerHTML=h;
+var policy='prefix_bounded',i=0,timer=null,n=B.scenarios.steady.config.replicas,group=d.querySelector('#router .ctl'),boxes=[];
+function reset(){i=0;$('reps').innerHTML='';boxes=[];for(var r=0;r<n;r++){var e=d.createElement('div');e.className='rep';e.innerHTML='<b>replica '+r+'</b><div class="chips"></div>';$('reps').appendChild(e);boxes.push(e.lastChild)}}
+function step(){
+ var t=B.traces[policy];if(i>=t.length)reset();
+ var q=t[i++],c=d.createElement('span');c.className='chip new'+(q.cached>.5?' hit':'');c.style.setProperty('--h',q.family*47%360);c.textContent=q.family;
+ var box=boxes[q.replica];box.appendChild(c);if(box.children.length>18)box.removeChild(box.firstChild);
+ $('status').textContent=policy+': request '+i+' of '+t.length+', prompt '+q.family+' to replica '+q.replica+', '+Math.round(q.cached*100)+'% cached.';
+}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='Play'}
+function play(){timer=setInterval(step,450);$('play').textContent='Pause'}
+Object.keys(B.traces).forEach(function(p){var b=d.createElement('button');b.type='button';b.textContent=p;b.setAttribute('aria-pressed',p===policy);
+ b.onclick=function(){policy=p;[].forEach.call(group.children,function(c){c.setAttribute('aria-pressed',c===b)});reset();for(var k=0;k<24;k++)step()};group.appendChild(b)});
+$('play').onclick=function(){timer?stop():play()};$('step').onclick=function(){stop();step()};
+reset();for(var k=0;k<24;k++)step();
+var still=matchMedia('(prefers-reduced-motion: reduce)');
+if(!still.matches)play();
+still.addEventListener('change',function(e){if(e.matches)stop()});
+})();
 </script>
 <script id="polish">/* polish:start */
 (function(){try{
