@@ -1,6 +1,8 @@
 # gpu-cluster-ops
 
-**Live site:** [https://gerardrecinto.github.io/gpu-cluster-ops/](https://gerardrecinto.github.io/gpu-cluster-ops/)
+**Live site:** [watch the router and size a model in your browser](https://gerardrecinto.github.io/gpu-cluster-ops/)
+
+[![gpu-cluster-ops site](docs/og.png)](https://gerardrecinto.github.io/gpu-cluster-ops/)
 
 Run LLM inference on GPU Kubernetes nodes: size it, provision the nodes, deploy the server, route requests to warm KV caches, alert on the GPUs.
 
@@ -17,11 +19,12 @@ Run LLM inference on GPU Kubernetes nodes: size it, provision the nodes, deploy 
 ```bash
 git clone https://github.com/gerardrecinto/gpu-cluster-ops
 cd gpu-cluster-ops
+python3 -m venv .venv && . .venv/bin/activate
 pip install pytest
 python -m pytest -q tests
 python -m gpucap.plan llama3-70b fp16 8192 8 a100-80
 python -m kvrouter.bench        # simulation, rewrites docs/data.js
-helm lint helm/llm-serve
+helm lint helm/llm-serve        # needs Helm
 ```
 
 ## Prefix-aware router
@@ -83,5 +86,5 @@ Both prefix policies hit the cache more than both baselines. TTFT is noisy here:
 - The simulator has no continuous batching, so prefill never slows a neighbor's decode.
 
 ## Verified
-- 16 tests pass. `helm lint` passes and `helm template` renders for both engines (the TGI render sets shard count and GPU limit to 4).
+- 17 tests pass (one needs Node, to check the site's planner against `gpucap/plan.py`). `helm lint` passes and `helm template` renders for both engines (the TGI render sets shard count and GPU limit to 4).
 - Alert rules parse as YAML. `terraform fmt` is clean.
